@@ -28,28 +28,35 @@ def measure_shapes(data_sub, segm_arr, mask, cat):
     return r50, conc
 
 
-def centroid(data, x, y, half):
+def centroid(data, x, y, half, sky, sigma):
     from photutils.centroids import centroid_2dg
 
     a, b = int(round(x)), int(round(y))
-    cut = data[b - half : b + half + 1, a - half : a + half + 1] - config.SKY_LEVEL
-    if cut.shape != (2 * half + 1, 2 * half + 1) or cut.max() < 100:
+    cut = data[b - half : b + half + 1, a - half : a + half + 1] - sky
+    if (
+        cut.shape != (2 * half + 1, 2 * half + 1)
+        or not np.isfinite(cut).all()
+        or cut.max() < config.CENTROID_MIN_PEAK_SIGMA * sigma
+    ):
         return np.nan, np.nan
     cx, cy = centroid_2dg(cut)
     return cx + a - half, cy + b - half
 
 
-def match_reference(data, header, ref, cat):
-    """Index into cat for each reference object (-1 if none)."""
+def match_reference(data, header, ref, cat, sky, sigma):
+    """Index into cat for each reference object (-1 if none).
+
+    sky and sigma are the band's own global sky level and pixel noise.
+    """
     w = WCS(header)
-    x0, y0 = w.all_world2pix(ref["ra"], ref["dec"], 0)
+    x0, y0 = w.all_world2pix(np.asarray(ref["ra"], float), np.asarray(ref["dec"], float), 0)
     cx, cy = np.asarray(cat["x"]), np.asarray(cat["y"])
     idx = np.full(len(ref), -1)
     for i, (a, b) in enumerate(zip(x0, y0)):
-        xa, ya = centroid(data, a, b, 10)
+        xa, ya = centroid(data, a, b, 10, sky, sigma)
         if not np.isfinite(xa):
             continue
-        xa, ya = centroid(data, xa, ya, 6)
+        xa, ya = centroid(data, xa, ya, 6, sky, sigma)
         if not np.isfinite(xa):
             continue
         d = np.hypot(cx - xa, cy - ya)

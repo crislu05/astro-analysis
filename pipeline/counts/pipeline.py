@@ -9,6 +9,7 @@ import numpy as np
 from astropy.io import fits
 from astropy.table import Table
 
+from pipeline.bandinfo import band_of, sdss_star_limit
 from pipeline.calibrate.config import MATCH_RADIUS
 from pipeline.classifier.zones import zone_of
 from pipeline.counts import config
@@ -33,6 +34,9 @@ def run_number_counts(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     header = fits.getheader(mosaic)
+    band = band_of(header, mosaic)
+    star_limit = sdss_star_limit(band)
+    print(f"band {band}: SDSS star counts trusted to {star_limit}")
     pix_deg = float(header.get("PIXSCAL1", 0.258)) / 3600
     if mask_path is None:
         from pipeline.mask import build_mask_state
@@ -69,7 +73,7 @@ def run_number_counts(
         if len(j) == 0:
             continue
         j = j[0]
-        if lo + config.BIN <= config.SDSS_STAR_LIMIT:
+        if lo + config.BIN <= star_limit:
             S[i] = stars["n_star_sdss"][j]
             var_S[i] = S[i]
         else:
@@ -123,7 +127,7 @@ def run_number_counts(
         )
     tab = Table(rows=rows)
     tab.meta.update(
-        {"units": "galaxies per 0.5 mag per deg^2", "area_deg2": total_area, "chance_floor": floor}
+        {"band": band, "units": "galaxies per 0.5 mag per deg^2", "area_deg2": total_area, "chance_floor": floor}
     )
     tab.write(out_dir / "number_counts.ecsv", overwrite=True)
 
@@ -154,29 +158,33 @@ def run_number_counts(
         "faint": fit_range(centres, logn, slog, base & (centres >= config.BREAK_MAG), "faint"),
     }
 
-    print("\ncomparison with published counts:")
-    comps = {
-        "yasuda2001": compare(
-            centres,
-            np.where(base, n, np.nan),
-            sn,
-            config.YASUDA[:, 0],
-            config.YASUDA[:, 1],
-            config.YASUDA[:, 2],
-            "Yasuda et al. 2001 (r*)",
-        ),
-        "metcalfe2001": compare(
-            centres,
-            np.where(base, n, np.nan),
-            sn,
-            config.METCALFE[:, 0],
-            config.METCALFE[:, 1],
-            config.METCALFE[:, 2],
-            f"Metcalfe et al. 2001 (R + {config.R_TO_R_SHIFT})",
-            shift=config.R_TO_R_SHIFT,
-            shift_err=config.R_TO_R_SHIFT_ERR,
-        ),
-    }
+    comps = {}
+    if band == "r":
+        print("\ncomparison with published counts:")
+        comps = {
+            "yasuda2001": compare(
+                centres,
+                np.where(base, n, np.nan),
+                sn,
+                config.YASUDA[:, 0],
+                config.YASUDA[:, 1],
+                config.YASUDA[:, 2],
+                "Yasuda et al. 2001 (r*)",
+            ),
+            "metcalfe2001": compare(
+                centres,
+                np.where(base, n, np.nan),
+                sn,
+                config.METCALFE[:, 0],
+                config.METCALFE[:, 1],
+                config.METCALFE[:, 2],
+                f"Metcalfe et al. 2001 (R + {config.R_TO_R_SHIFT})",
+                shift=config.R_TO_R_SHIFT,
+                shift_err=config.R_TO_R_SHIFT_ERR,
+            ),
+        }
+    else:
+        print(f"\nno published comparison for band {band} (Yasuda and Metcalfe tables here are r/R)")
 
     edd = None
     if transfer is not None and fits_.get("all"):
@@ -202,6 +210,7 @@ def run_number_counts(
             )
 
     summary = {
+        "band": band,
         "eddington": edd,
         "area_deg2": total_area,
         "area_inner_deg2": area["inner"],
@@ -215,5 +224,5 @@ def run_number_counts(
         json.dumps(summary, indent=1, default=float) + "\n",
         encoding="utf-8",
     )
-    save_number_counts_plot(out_dir, tab, centres, n, sn, base, fits_, comps)
+    save_number_counts_plot(out_dir, tab, centres, n, sn, base, fits_, comps, band)
     print(f"\nwrote {out_dir}")

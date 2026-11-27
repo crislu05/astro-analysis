@@ -2,7 +2,9 @@
 
 import numpy as np
 
-SKY_LEVEL = 3418.5
+# Centroid acceptance: cutout peak must exceed sky by this many pixel sigmas
+# (r band: 13.5 * 11.15 ~ 150 ADU, the old fixed threshold).
+CENTROID_MIN_PEAK_SIGMA = 13.5
 SAT_FRAC = 0.8
 ZP_STAR_RANGE = (17.0, 20.0)
 KRON_STAR_RANGE = (19.0, 21.5)

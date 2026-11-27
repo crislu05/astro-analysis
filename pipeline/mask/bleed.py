@@ -38,7 +38,9 @@ def trace_bleed(
     last_bright = y_start
     quiet = 0
     while 0 <= y < ny:
-        row_level = np.median(data[y, x_lo : x_hi + 1])
+        row = data[y, x_lo : x_hi + 1]
+        row = row[np.isfinite(row)]  # NaN = no data in the colour bands
+        row_level = np.median(row) if row.size else -np.inf
         if row_level < sky + k * sigma:
             quiet += 1
             if quiet >= n_quiet:

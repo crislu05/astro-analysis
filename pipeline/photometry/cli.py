@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 
 from paths import default_mosaic_path, default_segmentation_path, pipeline_result_dir
+from pipeline.bandinfo import instrumental_zero_point
 from pipeline.photometry.io import load_detection_inputs, load_mask
 from pipeline.photometry.inputs import PhotometryInputs
 from pipeline.photometry.pipeline import run_photometry_catalogue
@@ -79,8 +80,9 @@ def main(argv: list[str] | None = None) -> None:
     data, header, cat, segm, mask, gain = load_detection_inputs(
         args.mosaic, args.catalogue, args.segmentation, mask=mask_array
     )
-    zp = float(header["MAGZPT"])
-    zp_err = float(header.get("MAGZRR", 0.0))
+    zp, zp_err, zp_from_header = instrumental_zero_point(header)
+    if not zp_from_header:
+        print(f"no MAGZPT in header: nominal ZP {zp} (instrumental; calibrate.py sets the real one)")
     exptime = float(header.get("EXPTIME", 720.0))
     print(f"{len(cat)} sources, gain {gain}, EXPTIME {exptime}, MAGZPT {zp} +- {zp_err}")
 

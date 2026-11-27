@@ -6,7 +6,9 @@ TILE_PATTERN = "LH_Mosaic_opt_tile_{tile}_{band}_mos32.fits"
 DEFAULT_TILES = ("4_4", "4_3")
 DEFAULT_REFERENCE_BAND = "r"
 DEFAULT_BANDS = ("i", "u", "g")  # archive filenames use U for the u band
-FILL_VALUE = 0.0
+# Uncovered pixels: NaN (not 0 — mask/detect treat non-finite as no data)
+FILL_VALUE = float("nan")
+OVERLAP_FLUX_TOLERANCE = 0.05
 MAX_OFFSET_RESIDUAL_PX = 1.0
 
 BLOCK_ROWS = 128

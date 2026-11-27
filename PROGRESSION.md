@@ -61,12 +61,14 @@
 - Bands extract: lab file is r; WCS fit uses archive colour tiles when `*_r_*` tiles are absent (`pipeline/bands/pipeline.py`).
 - Policy: no FITS in repo (`paths.fits_product_path`, `paths.mosaic_product_dir`); `result/` keeps JSON/ECSV/PNG.
 - Per-band results: `paths.pipeline_result_dir(stage, mosaic)` → `result/<stage>/r|i|U|g/`.
+- Bands/mask fixes: calibration via `swire_band_calibration.json` (no silent r copy); adaptive sky fit; NaN no-data; tile sky match; SATURATE percentiles; shift degree 0.
 - Root entrypoint `bands.py`; downstream CLIs take any band mosaic as the `mosaic` argument.
 
 ## 2026-11-24 (Metcalfe stellar population)
 
 - Refactored Component C into `metcalfe/stella_population/`: `ised`, `sfr`, `photometry`, `validate`, `data_paths`, `cli`.
 - Added `metcalfe/stella_population/component_c/` (C2–C6: `tau`, `ke_grid`, `run`, `selftest`); entry `metcalfe_component_c_fit.py`.
+- Refactored `metcalfe/figures/` (plots only, no LaTeX); entry `metcalfe_bc95_figures.py`.
 - Shared `metcalfe/stella_population/report.py` for PASS/FAIL reporting.
 - Entrypoints: `metcalfe_stella_population.py` (BC95 validation); `metcalfe_component_c_fit.py` (tau/K+E); BC95 in `data/bc95/`.
 - Added `tests/test_metcalfe_stella_population.py` (skipped until data present).
@@ -101,3 +103,24 @@
 - Refactored `number_counts.py` into `pipeline/counts/` (`config`, `zones`, `completeness`, `fitting`, `plots`, `pipeline`, `cli`).
 - `paths.NUMBER_COUNTS_RESULT_DIR`; root `number_counts.py` and `python -m pipeline.counts` entrypoints.
 - Reuses `pipeline.classifier.zones.zone_of` and `pipeline.calibrate.config.MATCH_RADIUS`.
+
+## 2026-11-26 (bands calibration placeholder)
+
+- Added `../data/swire_band_calibration.json` with lab r `MAGZPT`/`GAIN`/`EXPTIME` for i, u, g so extraction can write colour mosaics pending real per-band cal.
+
+## 2026-11-26 (SDSS stars for band audit)
+
+- Copied SkyServer `sdss_stars.csv` to `../data/sdss_stars.csv` (`paths.default_sdss_stars_path()`); re-ran `python -m debug.band_audit` on r,i,u,g.
+
+## 2026-11-27 (repo hygiene)
+
+- Gitignore root `sdss_stars.csv` and `bc95_ssp_sp_1.3color`; add `data/swire_band_calibration.json.example`.
+
+## 2026-11-26 (mask NaN in halo/bleed)
+
+- Ignore no-data NaN pixels in halo ring medians and bleed row medians so colour bands do not inflate halos to r_max.
+
+## 2026-11-26 (band-aware calibration patch)
+
+- Added `pipeline/bandinfo.py`, `debug/zp_check.py`; per-band sky, SDSS column, gain/ZP, star-peak SATURATE; updated calibrate/classifier/counts/bands/detect/photometry.
+- `debug/band_audit.py` aligned with band-aware centroiding (no fixed `SKY_LEVEL`).

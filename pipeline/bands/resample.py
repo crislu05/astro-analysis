@@ -6,7 +6,8 @@ import numpy as np
 from astropy.wcs import WCS
 from scipy.ndimage import map_coordinates
 
-from pipeline.bands.config import BLOCK_ROWS
+from pipeline.bands.calibration import header_magzpt
+from pipeline.bands.config import BLOCK_ROWS, OVERLAP_FLUX_TOLERANCE
 
 
 class ShiftModel:
@@ -110,29 +111,49 @@ def build_band(band: str, tile_dir, tiles, tile_path_fn, lab_wcs, shape, shift_m
         finally:
             hdul.close()
 
+        zp_scale = 1.0
+        flux = patch.astype(float)
         if reference_header is None:
             reference_header = header
-            scale = 1.0
         else:
-            zp_ref = reference_header.get("MAGZPT")
-            zp_tile = header.get("MAGZPT")
-            scale = 10 ** (0.4 * (zp_ref - zp_tile)) if zp_ref is not None and zp_tile is not None else 1.0
-            overlap = np.isfinite(combined) & np.isfinite(patch)
+            zp_ref = header_magzpt(reference_header, band)
+            zp_tile = header_magzpt(header, band)
+            if zp_ref is None or zp_tile is None:
+                print(
+                    f"  {band}: {path.name}: no MAGZPT in header or swire_band_calibration.json; "
+                    "tile flux scale = 1.0"
+                )
+            else:
+                zp_scale = 10 ** (0.4 * (zp_ref - zp_tile))
+            flux *= zp_scale
+            overlap = np.isfinite(combined) & np.isfinite(flux)
             if overlap.sum() > 1000:
                 a = combined[overlap]
-                b = scale * patch[overlap]
-                a = a - np.median(a)
-                b = b - np.median(b)
-                noise = 1.4826 * np.median(np.abs(b))
-                bright = b > 30 * noise
+                b = flux[overlap]
+                a_med = np.median(a)
+                b_med = np.median(b)
+                noise = max(1.4826 * np.median(np.abs(b - b_med)), 1e-9)
+                dim = (np.abs(a - a_med) < 3 * noise) & (np.abs(b - b_med) < 3 * noise)
+                if dim.sum() > 5000:
+                    sky_offset = float(np.median(a[dim] - b[dim]))
+                    flux = flux + sky_offset
+                    print(f"  {band}: sky offset {sky_offset:+.2f} ADU applied on {path.name}")
+                b = flux[overlap]
+                b_med = np.median(b)
+                bright = b > b_med + 30 * noise
                 if bright.sum() > 50:
-                    ratio = np.median(a[bright] / b[bright])
-                    print(f"  {band}: tile overlap flux ratio after ZP scaling = {ratio:.3f} (expect ~1)")
+                    ratio = float(np.median(a[bright] / b[bright]))
+                    print(f"  {band}: tile overlap flux ratio = {ratio:.3f} (expect ~1)")
+                    if abs(ratio - 1.0) > OVERLAP_FLUX_TOLERANCE:
+                        print(
+                            f"  WARNING: overlap flux ratio outside {OVERLAP_FLUX_TOLERANCE:.0%}; "
+                            "check ZP or residual registration"
+                        )
 
-        fill = np.isnan(combined) & np.isfinite(patch)
-        combined[fill] = scale * patch[fill]
+        fill = np.isnan(combined) & np.isfinite(flux)
+        combined[fill] = flux[fill]
         tiles_used.append(
-            {"file": path.name, "zp_scale": float(scale), "pixels_contributed": int(fill.sum())}
+            {"file": path.name, "zp_scale": float(zp_scale), "pixels_contributed": int(fill.sum())}
         )
 
     return combined, reference_header, tiles_used

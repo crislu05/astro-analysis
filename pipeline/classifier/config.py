@@ -1,6 +1,7 @@
 """Parameters for star/galaxy separation (B2 lab)."""
 
-SKY_LEVEL = 3418.5
+# Centroid acceptance in pixel sigmas (r band: 9 * 11.15 ~ 100 ADU, the old fixed threshold).
+CENTROID_MIN_PEAK_SIGMA = 9.0
 R_SMALL, R_BIG = 2.5, 6.0
 BIN = 0.5
 MAG_RANGE = (19.0, 26.0)

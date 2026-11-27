@@ -82,6 +82,11 @@ def fit_shift_model(positions, shifts, shape, max_degree=3):
 
     folds = np.random.default_rng(42).permutation(len(positions)) % 5
     trials = []
+    if len(positions) >= 5:
+        constant = np.median(shifts, axis=0)
+        held = np.linalg.norm(shifts - constant, axis=1)
+        trials.append((float(np.median(held)), 0))
+        print(f"  degree 0: held-out median residual {np.median(held):.2f} px (constant offset)")
     for degree in range(1, max_degree + 1):
         n_terms = (degree + 1) * (degree + 2) // 2
         if len(positions) < 2 * n_terms + 5:

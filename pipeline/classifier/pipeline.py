@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from astropy.table import Table
 
+from pipeline.bandinfo import band_of, image_sky, sdss_mag_column, sdss_star_limit
 from pipeline.classifier.classify import classify
 from pipeline.classifier.log import log
 from pipeline.classifier.locus import stellar_locus
@@ -44,7 +45,12 @@ def run_classifier(
     mag = np.asarray(cat["r_point"], float)
     flag = np.asarray(cat["flag"])
 
-    star_idx = match_reference(data, header, sdss, cat)
+    band = band_of(header, mosaic)
+    mag_col = sdss_mag_column(band)
+    star_limit = sdss_star_limit(band)
+    sky, sigma = image_sky(data, mask)
+    log(f"band {band}: SDSS column {mag_col}, star limit {star_limit}, sky {sky:.3f}, pixel sigma {sigma:.3f}")
+    star_idx = match_reference(data, header, sdss, cat, sky, sigma)
     log(f"SDSS stars matched to catalogue: {(star_idx >= 0).sum()} of {len(sdss)}")
     locus, sig_sdss, loc_tab = stellar_locus(mag, conc, star_idx, flag)
 
@@ -74,22 +80,22 @@ def run_classifier(
     purity = None
     if sdss_galaxies is not None:
         gal = Table.read(sdss_galaxies, format="ascii.csv", comment="#")
-        g_idx = match_reference(data, header, gal, cat)
+        g_idx = match_reference(data, header, gal, cat, sky, sigma)
         g = g_idx[g_idx >= 0]
         g = g[mag[g] < mag_limit]
         purity = float(np.mean(cls[g] == "star")) if len(g) else np.nan
         log(f"SDSS galaxies classified as stars: {np.sum(cls[g] == 'star')} of {len(g)}")
 
-    n_ref = sdss_counts_unmasked(header, mask, sdss)
-    model, slope, slope_err = star_count_model(mag, cls, area_deg2, mag_limit, n_ref)
+    n_ref = sdss_counts_unmasked(header, mask, sdss, mag_col)
+    model, slope, slope_err = star_count_model(mag, cls, area_deg2, mag_limit, n_ref, star_limit)
     log(f"star counts (fit to SDSS stars on unmasked pixels): slope dlog10N/dm = {slope:.3f} +- {slope_err:.3f}")
     ov = (np.asarray(model["mag_lo"]) >= config.STAR_FIT_RANGE_MIN) & (
-        np.asarray(model["mag_hi"]) <= config.SDSS_STAR_LIMIT
+        np.asarray(model["mag_hi"]) <= star_limit
     )
     n_cls_ov, n_ref_ov = int(np.sum(model["n_star_classified"][ov])), int(np.sum(model["n_star_sdss"][ov]))
     contamination = (n_cls_ov - n_ref_ov) / n_cls_ov if n_cls_ov else np.nan
     log(
-        f"  classified stars vs SDSS stars for r {config.STAR_FIT_RANGE_MIN}-{config.SDSS_STAR_LIMIT}: "
+        f"  classified stars vs SDSS stars for {band} {config.STAR_FIT_RANGE_MIN}-{star_limit}: "
         f"{n_cls_ov} vs {n_ref_ov} -> about {100 * contamination:.0f}% of our 'stars' are compact galaxies"
     )
     for row in model:
@@ -119,6 +125,9 @@ def run_classifier(
     model.write(out_dir / "star_count_model.ecsv", overwrite=True)
     loc_tab.write(out_dir / "stellar_locus.ecsv", overwrite=True)
     summary = {
+        "band": band,
+        "sdss_column": mag_col,
+        "sdss_star_limit": star_limit,
         "locus_coeffs": loc_tab.meta["locus_coeffs"],
         "sdss_star_scatter": sig_sdss,
         "classification_limit_mag": mag_limit,

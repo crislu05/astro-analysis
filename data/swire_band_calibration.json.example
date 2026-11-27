@@ -1,0 +1,18 @@
+{
+  "_comment": "Optional overlay when SWIRE tile headers omit MAGZPT/GAIN/EXPTIME. Copy to ../data/swire_band_calibration.json only if needed; patched bands.py no longer requires these keys.",
+  "i": {
+    "MAGZPT": null,
+    "GAIN": null,
+    "EXPTIME": null
+  },
+  "u": {
+    "MAGZPT": null,
+    "GAIN": null,
+    "EXPTIME": null
+  },
+  "g": {
+    "MAGZPT": null,
+    "GAIN": null,
+    "EXPTIME": null
+  }
+}

@@ -10,6 +10,7 @@
 | `../data/pipeline/` | Pipeline FITS mirrored from would-be repo paths (e.g. segmentation) |
 | `result/bands/` | Extraction `extraction_report.json` only |
 | `data/LH_Mosaic_opt_tile_*_*_mos32.fits` | SWIRE archive tiles (same folder as `mosaic_r.fits`) |
+| `data/swire_band_calibration.json` | Per-band `MAGZPT`, `GAIN`, `EXPTIME` when SWIRE tiles omit them (see `swire_band_calibration.json.example`) |
 | `data/sdss_stars.csv` | SkyServer star list for calibration |
 | `data/bc95/` | Bruzual & Charlot 1995 files for Metcalfe Component C (see `bc95/README.md`) |
 

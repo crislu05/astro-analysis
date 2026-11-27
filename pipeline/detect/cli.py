@@ -25,7 +25,9 @@ from pipeline.detect.validation import (
     run_negative_image_test,
     spatial_uniformity,
 )
+from pipeline.mask.io import load_mosaic
 from pipeline.mask import build_mask_state
+from pipeline.bandinfo import effective_gain, instrumental_zero_point
 
 _t0 = time.time()
 
@@ -36,14 +38,17 @@ def log(*args) -> None:
 
 def run_detect_validation(mosaic: Path, outdir: Path) -> None:
     outdir.mkdir(parents=True, exist_ok=True)
-    with fits.open(mosaic) as hdul:
-        hdu = hdul[0]
-        data = hdu.data.astype(float)
-        header = hdu.header
-    gain = float(header.get("GAIN", dconfig.DEFAULT_GAIN))
-    zp = float(header["MAGZPT"])
+    data, header = load_mosaic(mosaic)
+    gain = effective_gain(header)
+    zp, _, zp_from_header = instrumental_zero_point(header)
+    if not zp_from_header:
+        log(f"no MAGZPT in header: magnitudes here use a nominal ZP {zp} (instrumental; calibrate.py sets the real one)")
     pix_arcsec = float(header.get("PIXSCAL1", 0.258))
-    results: dict = {"zero_point": zp, "gain": gain}
+    results: dict = {
+        "zero_point": zp,
+        "zero_point_from_header": zp_from_header,
+        "gain": gain if np.isfinite(gain) else None,
+    }
 
     state = build_mask_state(data, header)
     mask = state.mask

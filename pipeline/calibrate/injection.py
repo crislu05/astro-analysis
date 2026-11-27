@@ -38,7 +38,10 @@ def add_stamp(image, x, y, stamp, flux, gain, rng):
     half = stamp.shape[0] // 2
     xi, yi = int(round(x)), int(round(y))
     shifted = ndimage.shift(stamp, (y - yi, x - xi), order=1, mode="constant") * flux
-    noisy = rng.poisson(np.clip(shifted, 0, None) * gain) / gain
+    if np.isfinite(gain):
+        noisy = rng.poisson(np.clip(shifted, 0, None) * gain) / gain
+    else:
+        noisy = shifted  # unknown gain: sky-noise-limited injection, no source Poisson term
     y0, x0 = yi - half, xi - half
     sl = (
         slice(max(0, y0), min(image.shape[0], y0 + stamp.shape[0])),

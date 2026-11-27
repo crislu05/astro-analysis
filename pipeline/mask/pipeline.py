@@ -22,8 +22,16 @@ def build_mask_state(data: np.ndarray, header: Header) -> MaskState:
     layers = MaskLayers((ny, nx))
     state = MaskState(data, saturation, xx, yy, layers)
 
+    nodata = ~np.isfinite(data)
     apply_border(layers)
-    state.sky, state.sigma = fit_sky(data[~layers.border])
+    layers.border |= nodata
+    sky_region = (~layers.border) & np.isfinite(data)
+    if sky_region.sum() < 1000:
+        raise ValueError(
+            f"too few finite pixels for sky fit ({int(sky_region.sum())}); "
+            "check band mosaic coverage or NaN fill"
+        )
+    state.sky, state.sigma = fit_sky(data[sky_region])
 
     state.saturated = detect_saturated(data, layers, saturation)
     state.bleeds = trace_bleeds(data, layers, state.saturated, state.sky, state.sigma)

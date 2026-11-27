@@ -6,6 +6,11 @@ out_full/
 data/**
 !data/**/
 !data/**/README.md
+!data/swire_band_calibration.json.example
+
+# SkyServer / BC95 copies that belong under ../data or data/bc95/
+/sdss_stars.csv
+/bc95_ssp_sp_1.3color
 
 # Python
 .venv/

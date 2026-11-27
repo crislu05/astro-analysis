@@ -32,14 +32,16 @@ def save_calibration_plots(out, zp, zp_plot, comp, transfer, lim90, header) -> N
     )
     ax.axhline(zp["ZP_ap"], color="C0", ls="--")
     ax.axhline(zp["ZP_kron"], color="C1", ls="--")
-    ax.axhline(
-        float(header["MAGZPT"]) + 2.5 * np.log10(float(header["EXPTIME"])),
-        color="C3",
-        ls=":",
-        label="MAGZPT + 2.5 log$_{10}$(EXPTIME)",
-    )
-    ax.set_xlabel(r"SDSS $r_{\rm PSF}$")
-    ax.set_ylabel(r"$r_{\rm SDSS} + 2.5\log_{10}F$")
+    if "MAGZPT" in header and "EXPTIME" in header:
+        ax.axhline(
+            float(header["MAGZPT"]) + 2.5 * np.log10(float(header["EXPTIME"])),
+            color="C3",
+            ls=":",
+            label="MAGZPT + 2.5 log$_{10}$(EXPTIME)",
+        )
+    band = str(header.get("BAND", "r")).lower()
+    ax.set_xlabel(rf"SDSS ${band}_{{\rm PSF}}$")
+    ax.set_ylabel(rf"${band}_{{\rm SDSS}} + 2.5\log_{{10}}F$")
     ax.legend(fontsize=7)
     ax.set_title("Zero points from SDSS stars", fontsize=10)
     plt.tight_layout()

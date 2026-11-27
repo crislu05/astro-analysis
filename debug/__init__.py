@@ -1,0 +1,1 @@
+"""Ad-hoc diagnostics (not part of the production pipeline)."""

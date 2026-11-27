@@ -148,6 +148,15 @@ Package layout: `metcalfe/stella_population/` (reader, `validate.py`) and `metca
 
 Outputs: `result/metcalfe/component_c_tau.json`, `component_c_kegrid.npz`, `component_c_evolution.png`.
 
+**BC95 illustrative figures** (F1–F10 for reports):
+
+```powershell
+python metcalfe_bc95_figures.py
+python -m metcalfe.figures
+```
+
+Outputs: `result/metcalfe/bc95_figures/f1_ssp_spectra.pdf` (and matching PNGs through `f10_`).
+
 ## Metcalfe luminosity (Component B)
 
 Five Schechter LFs, h rescaling, normalisation fit A, validation suite.

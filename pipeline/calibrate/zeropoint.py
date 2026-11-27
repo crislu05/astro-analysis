@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 from astropy.wcs import WCS
 
+from pipeline.bandinfo import band_of, effective_gain, image_sky, sdss_mag_column
 from pipeline.calibrate import config
 from pipeline.calibrate.log import log
 from pipeline.calibrate.stats import robust
@@ -13,15 +14,23 @@ from pipeline.photometry.aperture import run_photometry
 from pipeline.photometry.inputs import PhotometryInputs
 
 
-def centroid_star(data, x, y, half):
+def centroid_star(data, x, y, half, sky, sigma):
+    """Centroid a star near (x, y); returns (x, y, peak) or NaNs.
+
+    sky and sigma are the band's own global sky level and pixel noise.
+    """
     from photutils.centroids import centroid_2dg
 
     a, b = int(round(x)), int(round(y))
-    cut = data[b - half : b + half + 1, a - half : a + half + 1] - config.SKY_LEVEL
-    if cut.shape != (2 * half + 1, 2 * half + 1) or cut.max() < 150:
+    cut = data[b - half : b + half + 1, a - half : a + half + 1] - sky
+    if (
+        cut.shape != (2 * half + 1, 2 * half + 1)
+        or not np.isfinite(cut).all()
+        or cut.max() < config.CENTROID_MIN_PEAK_SIGMA * sigma
+    ):
         return np.nan, np.nan, np.nan
     cx, cy = centroid_2dg(cut)
-    return cx + a - half, cy + b - half, cut.max() + config.SKY_LEVEL
+    return cx + a - half, cy + b - half, cut.max() + sky
 
 
 def zero_point(data, header, mask_hard, segm, sdss, cat, phot, kron_flux):
@@ -29,11 +38,15 @@ def zero_point(data, header, mask_hard, segm, sdss, cat, phot, kron_flux):
     wcs = WCS(header)
     ny, nx = data.shape
     sat = float(header["SATURATE"])
-    x0, y0 = wcs.all_world2pix(sdss["ra"], sdss["dec"], 0)
-    first = np.array([centroid_star(data, a, b, 10) for a, b in zip(x0, y0)])
+    band = band_of(header)
+    mag_col = sdss_mag_column(band)
+    sky, sigma = image_sky(data, mask_hard)
+    log(f"band {band}: SDSS column {mag_col}, sky {sky:.3f}, pixel sigma {sigma:.3f}, SATURATE {sat:.1f}")
+    x0, y0 = wcs.all_world2pix(np.asarray(sdss["ra"], float), np.asarray(sdss["dec"], float), 0)
+    first = np.array([centroid_star(data, a, b, 10, sky, sigma) for a, b in zip(x0, y0)])
     final = np.array(
         [
-            centroid_star(data, a, b, 6) if np.isfinite(a) else (np.nan,) * 3
+            centroid_star(data, a, b, 6, sky, sigma) if np.isfinite(a) else (np.nan,) * 3
             for a, b in zip(first[:, 0], first[:, 1])
         ]
     )
@@ -43,10 +56,10 @@ def zero_point(data, header, mask_hard, segm, sdss, cat, phot, kron_flux):
     xi = np.where(ok, np.round(x), 0).astype(int)
     yi = np.where(ok, np.round(y), 0).astype(int)
     ok &= ~mask_hard[yi, xi]
-    gain = float(header.get("GAIN", 3.1))
+    gain = effective_gain(header)
     inp = PhotometryInputs(data, mask_hard, segm, gain)
     t = run_photometry(inp, x[ok], y[ok], segm[yi[ok], xi[ok]], corr_factor=config.AP_CORR_FACTOR)
-    r = np.asarray(sdss["psfMag_r"])[ok]
+    r = np.asarray(sdss[mag_col], float)[ok]
     clean = ((np.asarray(t["flag"]) & ~pconfig.FLAG_MASKED) == 0) & (np.asarray(t["ap_flux"]) > 0)
     clean &= peak[ok] < config.SAT_FRAC * sat
     use = clean & (r > config.ZP_STAR_RANGE[0]) & (r < config.ZP_STAR_RANGE[1])
@@ -84,7 +97,12 @@ def zero_point(data, header, mask_hard, segm, sdss, cat, phot, kron_flux):
         "ZP_kron_err": zp_kron_err,
         "ZP_kron_scatter": zp_kron_sig,
         "n_kron": len(kron_vals),
-        "offset_vs_lab_formula": zp_ap - float(header["MAGZPT"]),
+        "offset_vs_lab_formula": zp_ap - float(header["MAGZPT"]) if "MAGZPT" in header else None,
+        "band": band,
+        "sdss_column": mag_col,
+        "sky": sky,
+        "pixel_sigma": sigma,
+        "n_centroided": int(ok.sum()),
     }
     plot = {
         "r": r[use],

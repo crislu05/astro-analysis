@@ -13,7 +13,7 @@ from matplotlib.patches import Patch
 from paths import MASK_PLOT_DIR
 
 from pipeline.mask.config import LAYER_NAMES
-from pipeline.mask.sky import fit_sky_histogram, gauss
+from pipeline.mask.sky import _adaptive_window, fit_sky_histogram, fit_sky, gauss
 from pipeline.mask.state import MaskState
 
 LAYER_CMAP = ["#999999", "#e41a1c", "#377eb8", "#4daf4a"]
@@ -117,7 +117,10 @@ def save_inspection_plots(
     plt.savefig(outdir / "mask_zooms.png", dpi=80)
     plt.close()
 
-    sky, sigma, centres, counts, p = fit_sky_histogram(data[~mask])
+    sky_pixels = data[~mask]
+    sky, sigma = fit_sky(sky_pixels)
+    lo, hi = _adaptive_window(sky_pixels[np.isfinite(sky_pixels)])
+    _, _, centres, counts, p = fit_sky_histogram(sky_pixels, lo, hi)
     model = gauss(centres, *p)
     fig, ax = plt.subplots(figsize=(8, 5))
     ax.step(centres, counts, where="mid", label="unmasked pixels")

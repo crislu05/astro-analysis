@@ -139,7 +139,10 @@ def extract_bands(config: ExtractConfig) -> dict:
         lab_area = ~lab_bad
         covered = float((coverage & lab_area).sum() / lab_area.sum())
         residual, n = offset_check(lab, image, lab_bad)
-        saturation, plateau = estimate_saturation(image)
+        from pipeline.bands.calibration import merged_calibration
+
+        sat_header = merged_calibration(band_header, band).get("SATURATE")
+        saturation, plateau = estimate_saturation(image, sat_header)
         print(
             f"  {band}: coverage {covered:.1%}, residual offset {residual:.2f} px ({n} patches), "
             f"max {saturation:.1f} ({plateau} px within 1%)"
@@ -153,9 +156,20 @@ def extract_bands(config: ExtractConfig) -> dict:
         sky = np.median(image[coverage])
         noise = 1.4826 * np.median(np.abs(image[coverage] - sky))
         out = band_mosaic_path(band, config.lab_mosaic)
-        header = output_header(
-            lab_header, band_header, band, (saturation, plateau), tiles_used, config.lab_mosaic
-        )
+        try:
+            header = output_header(
+                lab_header,
+                band_header,
+                band,
+                (saturation, plateau),
+                tiles_used,
+                config.lab_mosaic,
+                band_is_lab_r=False,
+            )
+        except ValueError as exc:
+            print(f"  {band}: NOT written — {exc}")
+            report["bands"][band] = {"written": False, "error": str(exc)}
+            continue
         data = np.where(coverage, image, FILL_VALUE).astype(np.float32)
         fits.PrimaryHDU(data, header).writeto(out, overwrite=True)
         coverage_path = band_coverage_path(band)

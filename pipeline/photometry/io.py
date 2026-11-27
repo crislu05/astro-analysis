@@ -20,13 +20,14 @@ def load_detection_inputs(
     segmentation: Path,
     mask: np.ndarray | None = None,
 ) -> tuple[np.ndarray, fits.Header, Table, np.ndarray, np.ndarray, float]:
-    with fits.open(mosaic) as hdul:
-        hdu = hdul[0]
-        data = hdu.data.astype(float)
-        header = hdu.header
+    from pipeline.mask.io import load_mosaic
+
+    data, header = load_mosaic(mosaic)
     cat = Table.read(catalogue)
     segm = fits.getdata(segmentation).astype(np.int64)
-    gain = float(header.get("GAIN", 3.1))
+    from pipeline.bandinfo import effective_gain
+
+    gain = effective_gain(header)
     if mask is None:
         from pipeline.mask import build_mask_state
 

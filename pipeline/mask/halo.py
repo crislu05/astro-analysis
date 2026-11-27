@@ -42,7 +42,9 @@ def halo_radius(
     x0, x1 = max(0, int(xc - r_max)), min(nx, int(xc + r_max) + 1)
     y0, y1 = max(0, int(yc - r_max)), min(ny, int(yc + r_max) + 1)
     cut = data[y0:y1, x0:x1]
-    bad = (layers.saturated | layers.bleed)[y0:y1, x0:x1]
+    # NaN = no data (coverage gaps in the colour bands); one NaN would make a ring
+    # median NaN and push the halo to r_max
+    bad = (layers.saturated | layers.bleed)[y0:y1, x0:x1] | ~np.isfinite(cut)
     r = np.hypot(xx[y0:y1, x0:x1] - xc, yy[y0:y1, x0:x1] - yc)
     radii, prof = [], []
     for r_in in np.arange(r_min, r_max, dr):
