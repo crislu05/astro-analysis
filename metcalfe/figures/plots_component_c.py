@@ -28,6 +28,8 @@ from metcalfe.figures.data import (
 from metcalfe.figures.style import save_figure
 from metcalfe.stella_population.component_c.config import (
     B_PHOTOGRAPHIC_ID,
+    MODEL_B_ID,
+    MODEL_R_ID,
     GALAXY_TYPES,
     JOHNSON_B_ID,
     JOHNSON_K_ID,
@@ -123,7 +125,7 @@ def figure_convolution(data: Bc95FigureData, output_dir: Path) -> None:
 
 def figure_tau_fit(data: Bc95FigureData, output_dir: Path, scan_points: int = 40) -> None:
     taus = np.geomspace(0.05, 100.0, scan_points)
-    band_b, band_r = data.band(B_PHOTOGRAPHIC_ID), data.band(R_PHOTOGRAPHIC_ID)
+    band_b, band_r = data.band(MODEL_B_ID), data.band(MODEL_R_ID)
     shown_types = (galaxy_type_by_name("E/S0"), galaxy_type_by_name("Scd"))
     figure, axes = plt.subplots(1, 2, figsize=(7.2, 3.2), sharey=True)
     for axis, galaxy_type in zip(axes, shown_types):
@@ -153,7 +155,7 @@ def figure_tau_fit(data: Bc95FigureData, output_dir: Path, scan_points: int = 40
 def figure_redshifted(data: Bc95FigureData, output_dir: Path) -> None:
     galaxy_type = galaxy_type_by_name("E/S0")
     spectrum = galaxy_spectrum(data.ssp, galaxy_type, 2.5, 13.0)
-    band_r = data.band(R_PHOTOGRAPHIC_ID)
+    band_r = data.band(MODEL_R_ID)
     figure, axis = plt.subplots(figsize=(7.0, 3.2))
     observed = np.geomspace(2000, 30000, 4000)
     for z, style in zip(REDSHIFTS_SHOWN, STYLES):
@@ -166,7 +168,7 @@ def figure_redshifted(data: Bc95FigureData, output_dir: Path) -> None:
         band_r.transmission / band_r.transmission.max() * top,
         color="0.85",
         zorder=0,
-        label=f"filter {R_PHOTOGRAPHIC_ID}",
+        label=f"filter {MODEL_R_ID}",
     )
     axis.set_xlim(2000, 30000)
     axis.set_xlabel(r"observed wavelength [Å]")
@@ -177,7 +179,7 @@ def figure_redshifted(data: Bc95FigureData, output_dir: Path) -> None:
 
 def figure_k_and_e(data: Bc95FigureData, output_dir: Path) -> None:
     cosmology = Cosmology(UPDATED)
-    band = data.band(R_PHOTOGRAPHIC_ID)
+    band = data.band(MODEL_R_ID)
     z_formation = cosmology.z_formation(K_E_TGAL_GYR)
     redshifts = np.linspace(0, min(3.0, z_formation - 0.05), 61)
     figure, axes = plt.subplots(1, len(K_E_TYPES), figsize=(7.2, 3.0), sharey=True)
@@ -199,6 +201,6 @@ def figure_k_and_e(data: Bc95FigureData, output_dir: Path) -> None:
         axis.axhline(0, color="0.7", lw=0.6)
         axis.set_title(rf"{name}, $\tau={tau}$ Gyr", fontsize=9)
         axis.set_xlabel("z")
-    axes[0].set_ylabel(f"correction in filter {R_PHOTOGRAPHIC_ID} [mag]")
+    axes[0].set_ylabel(f"correction in filter {MODEL_R_ID} [mag]")
     axes[0].legend(frameon=False, fontsize=8)
     save_figure(figure, output_dir, "f10_k_and_e")

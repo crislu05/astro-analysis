@@ -1,4 +1,4 @@
-"""Backward-compatible entry; prefer ``metcalfe_luminosity.py`` or ``python -m metcalfe.luminosity``."""
+"""Backward-compatible entry; prefer ``run_metcalfe/metcalfe_luminosity.py`` or ``python -m metcalfe.luminosity``."""
 
 from metcalfe.luminosity.cli import main
 

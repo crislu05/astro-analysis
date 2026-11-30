@@ -9,8 +9,10 @@ from metcalfe.cosmology.config import (
     LEGACY_LAMBDA,
     LEGACY_Q005,
     LEGACY_Q05,
+    PROPOSAL_Z_FORMATION,
     UPDATED,
     UPDATED_TGAL_12P5,
+    Z_FORMATION,
 )
 from metcalfe.cosmology.core import Cosmology
 from metcalfe.cosmology.reference import (
@@ -134,30 +136,42 @@ def run_validation() -> bool:
     except ImportError:
         print("  [SKIP] astropy not installed")
 
-    print("\n6. Ages and formation redshifts quoted in the proposal (rounded values)")
+    print("\n6. Ages (proposal values) and formation redshifts (computed values)")
     report.check("Age, legacy q0=0.05", legacy_q005.age_of_universe(), 17.6, 0.05, " Gyr")
     report.check("Age, legacy Lambda", legacy_lambda.age_of_universe(), 18.9, 0.05, " Gyr")
     report.check("Age, Planck 2018", updated.age_of_universe(), 13.8, 0.05, " Gyr")
-    report.check(
-        "t_lb(z=6.3), legacy q0=0.05 (paper: t_gal=16)",
-        float(legacy_q005.lookback_time(6.3)),
-        16.0,
-        0.05,
-        " Gyr",
-    )
-    report.check(
-        "t_lb(z=7.9), legacy Lambda (paper: t_gal=18)",
-        float(legacy_lambda.lookback_time(7.9)),
-        18.0,
-        0.05,
-        " Gyr",
-    )
+    z_f_cosmologies = [legacy_q005, legacy_lambda, updated, updated_young]
+    for cosmology in z_f_cosmologies:
+        name = cosmology.params.name
+        report.check(
+            f"z_f = {Z_FORMATION[name]:.2f} (config value), {name}",
+            cosmology.z_formation(),
+            Z_FORMATION[name],
+            0.005,
+        )
     print(
-        f"  [INFO] exact z_f for t_gal=16 (q0=0.05): {legacy_q005.z_formation():.3f}; "
-        f"for t_gal=18 (Lambda): {legacy_lambda.z_formation():.3f}"
+        "  [INFO] the proposal quoted z_f = "
+        + ", ".join(f"{PROPOSAL_Z_FORMATION[c.params.name]}" for c in z_f_cosmologies)
+        + "; the computed values above replace them"
     )
-    report.check("z_f, updated, t_gal=13.0", updated.z_formation(), 6.8, 0.05)
-    report.check("z_f, updated, t_gal=12.5", updated_young.z_formation(), 4.6, 0.05)
+    try:
+        from astropy.cosmology import LambdaCDM
+        from scipy.optimize import brentq
+
+        for cosmology in z_f_cosmologies:
+            reference = LambdaCDM(
+                H0=cosmology.h0, Om0=cosmology.omega_m, Ode0=cosmology.omega_lambda, Tcmb0=0
+            )
+            t_gal = cosmology.params.t_gal_gyr
+            z_reference = brentq(lambda z: reference.lookback_time(z).value - t_gal, 0.1, 14.0, xtol=1e-10)
+            report.check(
+                f"z_f independent root with astropy, {cosmology.params.name}",
+                cosmology.z_formation(),
+                z_reference,
+                1e-4,
+            )
+    except ImportError:
+        print("  [SKIP] astropy not installed: z_f not checked independently")
 
     for cosmology in [legacy_q005, legacy_lambda, updated, updated_young]:
         z_f = cosmology.z_formation()

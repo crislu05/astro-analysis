@@ -12,6 +12,8 @@ from pipeline.photometry.inputs import PhotometryInputs
 
 
 def _cutout(aperture_mask, image, fill):
+    # Boolean images are passed as zero-copy uint8 views: converting the whole
+    # mask to float on every call made each source cost ~50 ms.
     return aperture_mask.cutout(image, fill_value=fill)
 
 
@@ -26,7 +28,7 @@ def local_sky(
     while True:
         ann = CircularAnnulus((x, y), r_in, r_out).to_mask(method="center")
         vals = _cutout(ann, inp.data, np.nan)
-        bad = _cutout(ann, inp.not_sky.astype(float), 1.0) > 0
+        bad = _cutout(ann, inp.not_sky.view(np.uint8), 1) > 0
         use = (ann.data > 0) & ~bad & np.isfinite(vals)
         n = int(use.sum())
         if n >= config.MIN_SKY_PIX or r_out >= config.R_OUT_MAX:
@@ -57,7 +59,7 @@ def aperture_sum(
     ap = CircularAperture((x, y), r).to_mask(method="exact")
     w = ap.data
     vals = _cutout(ap, inp.data, np.nan)
-    msk = _cutout(ap, inp.mask.astype(float), 1.0) > 0
+    msk = _cutout(ap, inp.mask.view(np.uint8), 1) > 0
     seg = _cutout(ap, inp.segm, 0)
     off_image = bool(np.any(~np.isfinite(vals) & (w > 0)))
     neighbour = (seg > 0) & (seg != own_label)

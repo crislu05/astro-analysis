@@ -1,4 +1,4 @@
-"""Backward-compatible entry; prefer ``python -m metcalfe.cosmology`` or ``metcalfe_cosmology.py``."""
+"""Backward-compatible entry; prefer ``run_metcalfe/metcalfe_cosmology.py`` or ``python -m metcalfe.cosmology``."""
 
 from metcalfe.cosmology.cli import main
 

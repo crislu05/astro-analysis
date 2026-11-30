@@ -37,6 +37,9 @@ def empty_catalogue() -> Table:
     return Table(names=list(ATTRIBUTES) + EXTRA)
 
 
+LIGHT_COLUMNS = ("label", "x", "y", "flux")
+
+
 def build_catalogue(
     data_sub: np.ndarray,
     segm: SegmentationImage | None,
@@ -44,9 +47,17 @@ def build_catalogue(
     mask: np.ndarray,
     convolved: np.ndarray | None = None,
     gain: float | None = None,
+    light: bool = False,
 ) -> Table:
+    """Source table. light=True gives only label, x, y and flux (same values),
+    for injection tests that never read the shape columns or errors."""
     if segm is None or segm.nlabels == 0:
-        return empty_catalogue()
+        return empty_catalogue() if not light else Table(names=LIGHT_COLUMNS)
+    if light:
+        cat = SourceCatalog(data_sub, segm, mask=mask, convolved_data=convolved)
+        tbl = Table({col: _get(cat, ATTRIBUTES[col]) for col in LIGHT_COLUMNS})
+        tbl["label"] = tbl["label"].astype(int)
+        return tbl
     gain = config.DEFAULT_GAIN if gain is None else gain
     error = calc_total_error(data_sub, rms, gain)
     cat = SourceCatalog(data_sub, segm, error=error, mask=mask, convolved_data=convolved)

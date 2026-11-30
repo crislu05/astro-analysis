@@ -14,6 +14,7 @@ from pipeline.calibrate.config import MATCH_RADIUS
 from pipeline.classifier.zones import zone_of
 from pipeline.counts import config
 from pipeline.counts.completeness import completeness_at
+from pipeline.counts.errors import add_stage4_columns, angular_constraint_mask
 from pipeline.counts.fitting import compare, fit_range
 from pipeline.counts.plots import save_number_counts_plot
 from pipeline.counts.zones import zone_areas
@@ -38,14 +39,19 @@ def run_number_counts(
     star_limit = sdss_star_limit(band)
     print(f"band {band}: SDSS star counts trusted to {star_limit}")
     pix_deg = float(header.get("PIXSCAL1", 0.258)) / 3600
-    if mask_path is None:
-        from pipeline.mask import build_mask_state
-        from pipeline.mask.io import load_mosaic
-
-        data, hdr = load_mosaic(mosaic)
-        mask = build_mask_state(data, hdr).mask
-    else:
+    if mask_path is not None:
         mask = load_mask(mask_path)
+    else:
+        from paths import default_mask_path, load_saved_mask
+
+        mask = load_saved_mask(default_mask_path(mosaic=mosaic), (header["NAXIS2"], header["NAXIS1"]))
+        if mask is None:
+            from pipeline.mask import build_mask_state
+            from pipeline.mask.io import load_mosaic
+
+            print("no saved mask from detect.py: rebuilding it")
+            data, hdr = load_mosaic(mosaic)
+            mask = build_mask_state(data, hdr).mask
     cat = Table.read(catalogue)
     comp = Table.read(completeness)
     stars = Table.read(star_model)
@@ -84,6 +90,7 @@ def run_number_counts(
     for i, (lo, c) in enumerate(zip(config.MAG_EDGES[:-1], centres)):
         inb = finite & (r >= lo) & (r < lo + config.BIN)
         num, var = 0.0, 0.0
+        var_poisson, var_stars, var_compl = 0.0, 0.0, 0.0
         nz, cz = {}, {}
         for z in ("inner", "edge"):
             n_pix = int(np.sum(inb & (zones == z)))
@@ -94,11 +101,10 @@ def run_number_counts(
             if c_val <= 0:
                 continue
             num += (n_pix - sz) / c_val
-            var += (
-                n_pix / c_val**2
-                + var_S[i] * (area[z] / total_area) ** 2 / c_val**2
-                + ((n_pix - sz) * sc / c_val**2) ** 2
-            )
+            var_poisson += n_pix / c_val**2
+            var_stars += var_S[i] * (area[z] / total_area) ** 2 / c_val**2
+            var_compl += ((n_pix - sz) * sc / c_val**2) ** 2
+            var = var_poisson + var_stars + var_compl
         c_all = (cz["inner"] * area["inner"] + cz["edge"] * area["edge"]) / total_area
         n_val = num / total_area
         sn = np.sqrt(var) / total_area
@@ -119,6 +125,9 @@ def run_number_counts(
                 "C_area_weighted": c_all,
                 "n_per_deg2": n_val,
                 "n_err": sn,
+                "n_err_poisson": np.sqrt(var_poisson) / total_area,
+                "n_err_stars": np.sqrt(var_stars) / total_area,
+                "n_err_completeness": np.sqrt(var_compl) / total_area,
                 "reliable": bool(
                     c_all >= config.C_MIN and (nz["inner"] + nz["edge"] - S[i]) >= config.MIN_GAL
                 ),
@@ -128,6 +137,14 @@ def run_number_counts(
     tab = Table(rows=rows)
     tab.meta.update(
         {"band": band, "units": "galaxies per 0.5 mag per deg^2", "area_deg2": total_area, "chance_floor": floor}
+    )
+    # Stage 4: Galactic extinction, zero-point error and cosmic variance (pipeline/counts/errors.py)
+    zp_err = zero_point_error(Path(completeness).parent / "calibration_summary.json")
+    c_field = angular_constraint_mask(mask, pix_deg)
+    add_stage4_columns(tab, band, zp_err, c_field)
+    print(
+        f"Stage 4: A_{band} = {tab.meta['extinction_A']:.3f} mag (E(B-V) = {tab.meta['ebv_sfd']}), "
+        f"sigma_ZP = {zp_err:.3f} mag, C = {c_field:.2f} deg^-0.8"
     )
     tab.write(out_dir / "number_counts.ecsv", overwrite=True)
 
@@ -226,3 +243,15 @@ def run_number_counts(
     )
     save_number_counts_plot(out_dir, tab, centres, n, sn, base, fits_, comps, band)
     print(f"\nwrote {out_dir}")
+
+
+def zero_point_error(summary_path: Path) -> float:
+    """Zero-point uncertainty of the galaxy magnitude estimator from calibrate's summary."""
+    summary_path = Path(summary_path)
+    if not summary_path.is_file():
+        print(f"no {summary_path.name}: zero-point error set to 0")
+        return 0.0
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    zp = summary.get("zero_point", {})
+    key = "ZP_kron_err" if summary.get("galaxy_estimator", "m_kron") == "m_kron" else "ZP_ap_err"
+    return float(zp.get(key, 0.0))

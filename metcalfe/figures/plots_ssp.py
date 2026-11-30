@@ -11,11 +11,11 @@ from metcalfe.figures.config import SHOW_AGES_YR, STYLES
 from metcalfe.figures.data import Bc95FigureData, band_flux_value, uv_band, vega_colour_value
 from metcalfe.figures.style import age_label, save_figure
 from metcalfe.stella_population.component_c.config import (
-    B_PHOTOGRAPHIC_ID,
+    MODEL_B_ID,
     JOHNSON_B_ID,
     JOHNSON_K_ID,
     JOHNSON_V_ID,
-    R_PHOTOGRAPHIC_ID,
+    MODEL_R_ID,
 )
 
 
@@ -126,7 +126,7 @@ def figure_ssp_colours(data: Bc95FigureData, output_dir: Path) -> None:
     pairs = [
         ("B - V", JOHNSON_B_ID, JOHNSON_V_ID),
         ("V - K", JOHNSON_V_ID, JOHNSON_K_ID),
-        ("b - r", B_PHOTOGRAPHIC_ID, R_PHOTOGRAPHIC_ID),
+        ("b - r", MODEL_B_ID, MODEL_R_ID),
     ]
     figure, axis = plt.subplots(figsize=(6.0, 3.3))
     for (name, one, two), style in zip(pairs, STYLES):

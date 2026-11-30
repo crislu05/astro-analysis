@@ -15,8 +15,8 @@ Download from the STScI/CDBS **Bruzual & Charlot 1995** atlas (`cdbs/grid/bc95/b
 Then run:
 
 ```powershell
-python metcalfe_stella_population.py
-python metcalfe_component_c_fit.py
+python run_metcalfe/metcalfe_stella_population.py
+python run_metcalfe/metcalfe_component_c_fit.py
 ```
 
 Alternate location: `../data/bc95/` (sibling of `astro-analysis`, same as `mosaic_r.fits`).

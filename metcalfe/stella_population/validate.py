@@ -27,7 +27,7 @@ from metcalfe.stella_population.sfr import (
     exponential_sfr_spectrum,
 )
 
-BC95_PHOTON_COUNTING = False
+from metcalfe.stella_population.photometry import PHOTON_COUNTING as BC95_PHOTON_COUNTING  # single definition
 
 
 def run_validation(paths: BC95Paths) -> bool:

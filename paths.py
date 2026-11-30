@@ -65,6 +65,32 @@ def default_segmentation_path(
     return fits_product_path(outdir / "segmentation.fits")
 
 
+def default_mask_path(
+    detect_outdir: Path | None = None,
+    mosaic: Path | None = None,
+) -> Path:
+    """Artefact mask saved by detect.py, next to the segmentation map.
+
+    Later stages load it instead of rebuilding the mask (5 to 80 s per stage).
+    """
+    outdir = detect_outdir or pipeline_result_dir("detect", mosaic)
+    return fits_product_path(outdir / "mask.fits")
+
+
+def load_saved_mask(path: Path, shape: tuple[int, int]):
+    """Saved detect mask as a bool array, or None if missing or the wrong shape."""
+    path = Path(path)
+    if not path.is_file():
+        return None
+    from astropy.io import fits
+
+    mask = fits.getdata(path).astype(bool)
+    if mask.shape != tuple(shape):
+        return None
+    print(f"loaded mask from {path} (saved by detect.py)")
+    return mask
+
+
 def band_coverage_path(band: str) -> Path:
     """Per-band coverage map from the bands extractor."""
     DATA_BANDS_FITS_DIR.mkdir(parents=True, exist_ok=True)

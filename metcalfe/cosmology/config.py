@@ -42,3 +42,19 @@ UPDATED = CosmologyParams("Updated Planck 2018", 0.315, 0.685, 67.4, 13.0)
 UPDATED_TGAL_12P5 = CosmologyParams("Updated, t_gal=12.5", 0.315, 0.685, 67.4, 12.5)
 
 ALL_CONFIGS = [LEGACY_Q005, LEGACY_LAMBDA, LEGACY_Q05, UPDATED, UPDATED_TGAL_12P5]
+
+# Formation redshifts: the root z_f of t_lb(z_f) = t_gal, computed with this package.
+# They replace the rounded values quoted in the proposal (6.3, 7.9, 6.8, 4.6) and are
+# tested directly in validate.py, section 6 (against this package and against astropy).
+Z_FORMATION = {
+    LEGACY_Q005.name: 6.46,
+    LEGACY_LAMBDA.name: 8.19,
+    UPDATED.name: 6.76,
+    UPDATED_TGAL_12P5.name: 4.60,
+}
+PROPOSAL_Z_FORMATION = {
+    LEGACY_Q005.name: 6.3,
+    LEGACY_LAMBDA.name: 7.9,
+    UPDATED.name: 6.8,
+    UPDATED_TGAL_12P5.name: 4.6,
+}

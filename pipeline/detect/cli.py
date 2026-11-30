@@ -13,7 +13,7 @@ matplotlib.use("Agg")
 import numpy as np
 from astropy.io import fits
 
-from paths import default_mosaic_path, fits_product_path, pipeline_result_dir
+from paths import band_from_mosaic_path, default_mask_path, default_mosaic_path, fits_product_path, pipeline_result_dir
 from pipeline.detect import config as dconfig
 from pipeline.detect import detect
 from pipeline.detect.plots import save_validation_plots
@@ -26,6 +26,7 @@ from pipeline.detect.validation import (
     spatial_uniformity,
 )
 from pipeline.mask.io import load_mosaic
+from pipeline.detect.background import detection_background_settings
 from pipeline.mask import build_mask_state
 from pipeline.bandinfo import effective_gain, instrumental_zero_point
 
@@ -60,8 +61,13 @@ def run_detect_validation(mosaic: Path, outdir: Path) -> None:
         "good_area_deg2": round(area_deg2, 5),
     }
     log(f"mask built: {100 * mask.mean():.1f}% masked, good area {area_deg2:.4f} deg^2")
+    # Save the mask so photometry, calibrate, classifier and counts reuse it.
+    fits.PrimaryHDU(mask.astype(np.uint8)).writeto(default_mask_path(outdir), overwrite=True)
 
-    res = detect(data, mask, gain=gain)
+    band = band_from_mosaic_path(Path(mosaic))
+    res = detect(data, mask, gain=gain, band=band)
+    if detection_background_settings(band):
+        log(f"band {band}: two-pass source-masked detection background {detection_background_settings(band)}")
     cat = res.catalogue
     cat["mag"] = instrumental_mag(cat["flux"], zp)
     cat.write(outdir / "catalogue.ecsv", overwrite=True)
@@ -77,7 +83,8 @@ def run_detect_validation(mosaic: Path, outdir: Path) -> None:
     results["detection"] = detection_summary(res, area_deg2, good_px)
     log(f"detected {n_real} sources")
 
-    stellar_fwhm, fwhm_fits = measure_stellar_fwhm(data, cat)
+    saturate = float(header["SATURATE"]) if "SATURATE" in header else None
+    stellar_fwhm, fwhm_fits = measure_stellar_fwhm(data, cat, saturate=saturate)
     results["psf"] = {
         "n_stars_fitted": len(fwhm_fits),
         "stellar_fwhm_px": round(stellar_fwhm, 2),

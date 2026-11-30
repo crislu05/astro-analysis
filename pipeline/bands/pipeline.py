@@ -16,6 +16,7 @@ from pipeline.bands.config import (
     DEFAULT_REFERENCE_BAND,
     DEFAULT_TILES,
     FILL_VALUE,
+    COLOUR_REGISTRATION_PX,
     MAX_OFFSET_RESIDUAL_PX,
     tile_path,
 )
@@ -152,6 +153,12 @@ def extract_bands(config: ExtractConfig) -> dict:
             print(f"  {band}: residual offset too large, NOT written")
             report["bands"][band] = {"written": False, "residual_offset_px": residual}
             continue
+        colour_registered = bool(residual <= COLOUR_REGISTRATION_PX)
+        if not colour_registered:
+            print(
+                f"  [WARN] {band}: residual {residual:.2f} px exceeds the {COLOUR_REGISTRATION_PX} px "
+                "colour-registration target; colours from fixed apertures may carry a registration error"
+            )
 
         sky = np.median(image[coverage])
         noise = 1.4826 * np.median(np.abs(image[coverage] - sky))
@@ -183,6 +190,8 @@ def extract_bands(config: ExtractConfig) -> dict:
             "file": str(out),
             "coverage": covered,
             "residual_offset_px": residual,
+            "colour_registration_px": COLOUR_REGISTRATION_PX,
+            "colour_registered": colour_registered,
             "sky_median": float(sky),
             "pixel_rms": float(noise),
             "MAGZPT": header.get("MAGZPT"),

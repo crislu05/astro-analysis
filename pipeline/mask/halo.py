@@ -46,13 +46,27 @@ def halo_radius(
     # median NaN and push the halo to r_max
     bad = (layers.saturated | layers.bleed)[y0:y1, x0:x1] | ~np.isfinite(cut)
     r = np.hypot(xx[y0:y1, x0:x1] - xc, yy[y0:y1, x0:x1] - yc)
+    # One pass over the cutout: give each good pixel its ring index, sort once,
+    # then take each ring's median. The old loop built a full-cutout boolean per
+    # ring (up to 345 rings x 1401^2 px for big stars), which dominated mask time.
+    r_starts = np.arange(r_min, r_max, dr)
+    use = ~bad & (r >= r_min) & (r < r_starts[-1] + dr) if len(r_starts) else np.zeros_like(bad)
+    ring_idx = np.floor((r[use] - r_min) / dr).astype(np.int64)
+    # guard the float boundary so membership matches r_in <= r < r_in + dr exactly
+    r_use = r[use]
+    ring_idx -= r_use < r_starts[np.clip(ring_idx, 0, len(r_starts) - 1)]
+    ring_idx += r_use >= r_starts[np.clip(ring_idx, 0, len(r_starts) - 1)] + dr
+    vals = cut[use]
+    order = np.argsort(ring_idx, kind="stable")
+    ring_idx, vals = ring_idx[order], vals[order]
+    bounds = np.searchsorted(ring_idx, np.arange(len(r_starts) + 1))
     radii, prof = [], []
-    for r_in in np.arange(r_min, r_max, dr):
-        ring = (r >= r_in) & (r < r_in + dr) & ~bad
-        if ring.sum() < 5:
+    for i_ring, r_in in enumerate(r_starts):
+        lo, hi = bounds[i_ring], bounds[i_ring + 1]
+        if hi - lo < 5:
             continue
         radii.append(r_in + dr)
-        prof.append(np.median(cut[ring]))
+        prof.append(np.median(vals[lo:hi]))
     if not radii:
         return float(r_max), float("nan")
     radii_arr, prof_arr = np.array(radii), np.array(prof)

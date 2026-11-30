@@ -29,8 +29,15 @@ def load_detection_inputs(
 
     gain = effective_gain(header)
     if mask is None:
+        from paths import load_saved_mask
+
+        # detect.py saves its mask beside the segmentation map; reuse it
+        # (identical to rebuilding, and the mask detection actually used)
+        mask = load_saved_mask(Path(segmentation).with_name("mask.fits"), data.shape)
+    if mask is None:
         from pipeline.mask import build_mask_state
 
+        print("no saved mask from detect.py: rebuilding it")
         mask = build_mask_state(data, header).mask
     else:
         mask = np.asarray(mask, dtype=bool)

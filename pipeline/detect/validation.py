@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from concurrent.futures import ProcessPoolExecutor
+
 import numpy as np
 from scipy import ndimage
 
@@ -11,6 +14,7 @@ from pipeline.detect.background import BackgroundResult
 from pipeline.detect.pipeline import DetectionResult
 from pipeline.detect.synthetic import add_gaussian, match, random_positions
 from pipeline.detect.util import expected_white_noise_ratio, instrumental_mag
+from pipeline.shared_arrays import SharedArrays
 
 
 def run_negative_image_test(
@@ -37,6 +41,66 @@ def run_negative_image_test(
     return block, neg_cat
 
 
+# ---- injection test, run in parallel worker processes ----------------------
+#
+# Each magnitude step is independent (own seed), so steps are spread over a
+# ProcessPoolExecutor. The big arrays go to each worker once, through the pool
+# initializer, and each step returns only a small dict.
+# Set INJECT_WORKERS=1 to run serially (e.g. when several bands run at once).
+
+N_PER_RUN = 300
+
+_w: dict = {}  # per-worker copy of the arrays the injection step needs
+
+
+def _init_worker(arrays, real_x, real_y, gain, fwhm_inj, zp):
+    """arrays: dict of numpy arrays (serial run) or shared-memory specs (worker)."""
+    import warnings
+
+    from pipeline.shared_arrays import attach
+
+    warnings.filterwarnings("ignore", message=".*deprecated in version.*")
+    if not isinstance(next(iter(arrays.values())), np.ndarray):
+        arrays = attach(arrays)
+    _w.update(arrays)
+    _w.update(real_x=real_x, real_y=real_y, gain=gain, fwhm_inj=fwhm_inj, zp=zp)
+
+
+def _inject_one(k: int, m_in: float) -> dict:
+    flux_in = 10 ** ((_w["zp"] - m_in) / 2.5)
+    pos = random_positions(N_PER_RUN, _w["allowed"], min_sep=40, seed=100 + k)
+    img = _w["data"].copy()
+    for x, y in pos:
+        add_gaussian(img, x, y, flux_in, _w["fwhm_inj"])
+    inj_bkg = BackgroundResult(_w["background"], _w["rms"], img - _w["background"])
+    c = detect(img, _w["mask"], gain=_w["gain"], background=inj_bkg, light_catalogue=True).catalogue
+    cx, cy = np.asarray(c["x"]), np.asarray(c["y"])
+    idx = match(pos[:, 0], pos[:, 1], cx, cy, radius=2.0)
+    found = idx >= 0
+    pre = match(pos[:, 0], pos[:, 1], _w["real_x"], _w["real_y"], radius=2.0) >= 0
+    clean = found & ~pre
+    dpos = np.hypot(cx[idx[clean]] - pos[clean, 0], cy[idx[clean]] - pos[clean, 1])
+    fratio = np.asarray(c["flux"])[idx[clean]] / flux_in
+    return {
+        "mag": float(m_in),
+        "flux": float(flux_in),
+        "n": int(len(pos)),
+        "completeness": float(found.mean()),
+        "completeness_err": float(np.sqrt(found.mean() * (1 - found.mean()) / len(pos))),
+        "median_pos_err_px": float(np.median(dpos)) if len(dpos) else float("nan"),
+        "median_flux_ratio": float(np.median(fratio)) if len(fratio) else float("nan"),
+        "flux_ratio_p16": float(np.percentile(fratio, 16)) if len(fratio) else float("nan"),
+        "flux_ratio_p84": float(np.percentile(fratio, 84)) if len(fratio) else float("nan"),
+    }
+
+
+def _n_workers(n_steps: int) -> int:
+    env = os.environ.get("INJECT_WORKERS")
+    if env:
+        return max(1, int(env))
+    return max(1, min(n_steps, 6, (os.cpu_count() or 2) - 1))
+
+
 def injection_recovery(
     data: np.ndarray,
     mask: np.ndarray,
@@ -48,42 +112,36 @@ def injection_recovery(
     log,
 ) -> tuple[list[dict], dict]:
     fwhm_inj = stellar_fwhm if np.isfinite(stellar_fwhm) else dconfig.KERNEL_FWHM_PX
-    mags_inj = np.arange(14.0, 19.76, 0.25)
-    n_per_run = 300
+    # Grid follows this band's catalogue: from its bright end to 1.5 mag past its faint end,
+    # so the completeness curve actually crosses 90% and 50% in every band.
+    cat_mag = np.asarray(cat["mag"], float)
+    cat_mag = cat_mag[np.isfinite(cat_mag)]
+    lo = np.floor(4 * np.percentile(cat_mag, 1)) / 4 if len(cat_mag) else 14.0
+    hi = np.ceil(4 * (np.percentile(cat_mag, 99) + 1.5)) / 4 if len(cat_mag) else 19.75
+    mags_inj = np.arange(lo, hi + 0.01, 0.25)
+
     allowed = ~ndimage.binary_dilation(mask, iterations=10)
-    real_x, real_y = np.asarray(cat["x"]), np.asarray(cat["y"])
+    arrays = dict(data=data, mask=mask, background=bkg.background, rms=bkg.rms, allowed=allowed)
+    scalars = (np.asarray(cat["x"]), np.asarray(cat["y"]), gain, fwhm_inj, zp)
+    n_workers = _n_workers(len(mags_inj))
+    log(f"injection grid m = {lo:.2f} to {hi:.2f} ({len(mags_inj)} steps, {n_workers} worker processes)")
+
     rec_rows = []
-    for k, m_in in enumerate(mags_inj):
-        flux_in = 10 ** ((zp - m_in) / 2.5)
-        pos = random_positions(n_per_run, allowed, min_sep=40, seed=100 + k)
-        img = data.copy()
-        for x, y in pos:
-            add_gaussian(img, x, y, flux_in, fwhm_inj)
-        inj_bkg = BackgroundResult(bkg.background, bkg.rms, img - bkg.background)
-        c = detect(img, mask, gain=gain, background=inj_bkg).catalogue
-        cx, cy = np.asarray(c["x"]), np.asarray(c["y"])
-        idx = match(pos[:, 0], pos[:, 1], cx, cy, radius=2.0)
-        found = idx >= 0
-        pre = match(pos[:, 0], pos[:, 1], real_x, real_y, radius=2.0) >= 0
-        clean = found & ~pre
-        dpos = np.hypot(cx[idx[clean]] - pos[clean, 0], cy[idx[clean]] - pos[clean, 1])
-        fratio = np.asarray(c["flux"])[idx[clean]] / flux_in
-        rec_rows.append(
-            {
-                "mag": float(m_in),
-                "flux": float(flux_in),
-                "n": int(len(pos)),
-                "completeness": float(found.mean()),
-                "completeness_err": float(
-                    np.sqrt(found.mean() * (1 - found.mean()) / len(pos))
-                ),
-                "median_pos_err_px": float(np.median(dpos)) if len(dpos) else float("nan"),
-                "median_flux_ratio": float(np.median(fratio)) if len(fratio) else float("nan"),
-                "flux_ratio_p16": float(np.percentile(fratio, 16)) if len(fratio) else float("nan"),
-                "flux_ratio_p84": float(np.percentile(fratio, 84)) if len(fratio) else float("nan"),
-            }
-        )
-        log(f"  inject m={m_in:.2f}: completeness {found.mean():.2f}")
+    if n_workers == 1:
+        _init_worker(arrays, *scalars)
+        for k, m_in in enumerate(mags_inj):
+            rec_rows.append(_inject_one(k, m_in))
+            log(f"  inject m={m_in:.2f}: completeness {rec_rows[-1]['completeness']:.2f}")
+    else:
+        # big arrays go through shared memory, not the worker start-up pipe
+        with SharedArrays(**arrays) as shared, ProcessPoolExecutor(
+            max_workers=n_workers, initializer=_init_worker, initargs=(shared.specs, *scalars)
+        ) as pool:
+            futures = [pool.submit(_inject_one, k, m) for k, m in enumerate(mags_inj)]
+            for f in futures:  # results come back in grid order
+                rec_rows.append(f.result())
+                log(f"  inject m={rec_rows[-1]['mag']:.2f}: completeness {rec_rows[-1]['completeness']:.2f}")
+
     comp = np.array([r["completeness"] for r in rec_rows])
 
     def mag_at(level):

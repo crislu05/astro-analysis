@@ -21,7 +21,12 @@ from pipeline.calibrate.plots import save_calibration_plots
 from pipeline.calibrate.zeropoint import zero_point
 from pipeline.calibrate.zones import zone_of
 from pipeline.detect import detect
-from pipeline.detect.background import BackgroundResult, estimate_background
+from pipeline.detect.background import (
+    BackgroundResult,
+    detection_background_settings,
+    estimate_background,
+    estimate_detection_background,
+)
 from pipeline.photometry.cog import build_empirical_psf, select_cog_stars
 from pipeline.photometry.inputs import PhotometryInputs
 from pipeline.photometry.io import load_detection_inputs, load_mask
@@ -80,6 +85,13 @@ def run_calibration(
         f"(16-84%: {np.percentile(sizes, 16):.2f} to {np.percentile(sizes, 84):.2f})"
     )
     mags = config.INJ_MAGS[::2] if quick else config.INJ_MAGS
+    # injected galaxies must be detected exactly as the real ones were
+    from paths import band_from_mosaic_path
+
+    band = band_from_mosaic_path(Path(mosaic))
+    detect_bkg = (
+        estimate_detection_background(data, mask, band) if detection_background_settings(band) else bkg
+    )
     inj = inject_galaxies(
         detect,
         BackgroundResult,
@@ -95,6 +107,7 @@ def run_calibration(
         qs,
         mags,
         n_per_mag,
+        detect_bkg=detect_bkg,
     )
     inj.write(out_dir / "injected_galaxies.ecsv", overwrite=True)
     comp, transfer = summarise_injection(inj)

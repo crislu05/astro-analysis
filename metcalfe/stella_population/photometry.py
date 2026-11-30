@@ -5,6 +5,10 @@ from pathlib import Path
 
 import numpy as np
 
+# BC95 tables use energy counting. This is the single definition: every function
+# below defaults to it, and Component C and the validation suite import it.
+PHOTON_COUNTING = False
+
 
 @dataclass
 class Filter:
@@ -13,7 +17,7 @@ class Filter:
     transmission: np.ndarray
 
 
-def band_flux(wavelengths_aa, spectrum_per_aa, band, redshift=0.0, photon_counting=True):
+def band_flux(wavelengths_aa, spectrum_per_aa, band, redshift=0.0, photon_counting=PHOTON_COUNTING):
     rest_wavelengths = band.wavelengths_aa / (1.0 + redshift)
     source = (
         np.interp(rest_wavelengths, wavelengths_aa, spectrum_per_aa, left=0.0, right=0.0)
@@ -42,7 +46,7 @@ def vega_magnitude(
     band,
     vega,
     redshift=0.0,
-    photon_counting: bool = False,
+    photon_counting: bool = PHOTON_COUNTING,
 ) -> float:
     """Apparent Vega magnitude for a source spectrum (BC95 tables use energy counting)."""
     vega_wavelengths, vega_flux = vega
@@ -51,7 +55,7 @@ def vega_magnitude(
     return -2.5 * np.log10(source_flux / vega_band_flux)
 
 
-def vega_colour(wavelengths_aa, spectrum, band_one, band_two, vega, redshift=0.0, photon_counting=True):
+def vega_colour(wavelengths_aa, spectrum, band_one, band_two, vega, redshift=0.0, photon_counting=PHOTON_COUNTING):
     vega_wavelengths, vega_flux = vega
     source_ratio = band_flux(wavelengths_aa, spectrum, band_one, redshift, photon_counting) / band_flux(
         wavelengths_aa, spectrum, band_two, redshift, photon_counting
@@ -62,7 +66,7 @@ def vega_colour(wavelengths_aa, spectrum, band_one, band_two, vega, redshift=0.0
     return -2.5 * np.log10(source_ratio / vega_ratio)
 
 
-def ab_colour(wavelengths_aa, spectrum, band_one, band_two, photon_counting=True):
+def ab_colour(wavelengths_aa, spectrum, band_one, band_two, photon_counting=PHOTON_COUNTING):
     flat_fnu = 1.0 / wavelengths_aa**2
     source_ratio = band_flux(wavelengths_aa, spectrum, band_one, 0.0, photon_counting) / band_flux(
         wavelengths_aa, spectrum, band_two, 0.0, photon_counting
@@ -131,7 +135,7 @@ def k_correction(
     band,
     vega,
     redshift: float,
-    photon_counting: bool = False,
+    photon_counting: bool = PHOTON_COUNTING,
 ) -> float:
     """K = m(z) - m(0) for the same rest-frame spectrum (BC95 energy-counting default)."""
     if redshift == 0.0:

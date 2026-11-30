@@ -89,8 +89,8 @@ def main(argv: list[str] | None = None) -> None:
         print("\nRun downstream pipelines per band, e.g.:")
         for path in written:
             band = band_from_mosaic_path(path)
-            print(f"  python mask.py {path}")
-            print(f"  python detect.py {path}")
+            print(f"  python run_pipeline/mask.py {path}")
+            print(f"  python run_pipeline/detect.py {path}")
             print(f"    -> result/mask/{band}/  result/detect/{band}/")
     sys.exit(0)
 

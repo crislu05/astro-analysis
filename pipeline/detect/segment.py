@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 
 import numpy as np
-from astropy.convolution import convolve_fft
 from astropy.stats import sigma_clipped_stats
 from photutils.segmentation import (
     SegmentationImage,
@@ -30,8 +29,29 @@ def make_kernel(fwhm: float | None = None, size: int | None = None):
 
 
 def filter_image(data_sub: np.ndarray, mask: np.ndarray, kernel) -> np.ndarray:
-    clean = np.where(mask, 0.0, data_sub)
-    return convolve_fft(clean, kernel, normalize_kernel=True, allow_huge=True)
+    """Matched filter, identical to the previous
+    convolve_fft(where(mask, 0, data_sub), kernel, normalize_kernel=True):
+    masked pixels count as 0, the image edge is zero-filled, and around NaN
+    pixels the result is renormalised by the kernel weight of the non-NaN pixels
+    (NaN pixels themselves get the interpolated value). Overlap-add FFTs work on
+    small blocks: about 3 image copies of memory instead of several padded
+    complex128 arrays (~1 GB per call), which ran the PC out of memory with
+    several injection workers per band."""
+    from scipy.signal import oaconvolve
+
+    k = np.asarray(getattr(kernel, "array", kernel), dtype=float)
+    k = k / k.sum()
+    clean = np.where(mask, 0.0, data_sub)  # masked pixels (NaN or not) count as 0
+    finite = np.isfinite(clean)
+    clean[~finite] = 0.0
+    num = oaconvolve(clean, k, mode="same")
+    if finite.all():
+        return num
+    weight = 1.0 - oaconvolve((~finite).astype(float), k, mode="same")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = num / weight
+    out[weight < 1e-8] = 0.0  # fully blank under the kernel: 0, as convolve_fft gave
+    return out
 
 
 def measure_filter_noise_ratio(

@@ -6,11 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from metcalfe.stella_population.component_c.config import (
-    APPLY_DUST_TO_TARGET_COLOUR,
-    DUST_REFERENCE_AA,
-    GalaxyType,
-)
+from metcalfe.stella_population.component_c.config import DUST_REFERENCE_AA, GalaxyType
 from metcalfe.stella_population.sfr import exponential_sfr_spectrum
 
 
@@ -19,9 +15,12 @@ def dust_factor(wavelengths_aa, a_b):
 
 
 def galaxy_spectrum(ssp, galaxy_type: GalaxyType, tau_gyr, age_gyr, with_dust=True):
-    """Rest-frame spectrum of one type at a given age (per Msun formed in total)."""
+    """Rest-frame spectrum of one type at a given age (per Msun formed in total).
+
+    Dust is applied when the caller asks for it (with_dust) and the type has dust;
+    the colour fit and the [K+E] grid pass their own switches from config."""
     spectrum = exponential_sfr_spectrum(ssp, tau_gyr, age_gyr)
-    if with_dust and galaxy_type.has_dust and APPLY_DUST_TO_TARGET_COLOUR:
+    if with_dust and galaxy_type.has_dust:
         spectrum = spectrum * dust_factor(ssp.wavelengths_aa, galaxy_type.a_b)
     return spectrum
 

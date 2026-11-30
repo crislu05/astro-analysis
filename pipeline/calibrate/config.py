@@ -17,3 +17,14 @@ SERSIC_N = 1.0
 OVERSAMPLE = 5
 BIAS_MIN_COMPLETENESS = 0.8
 AP_CORR_FACTOR = 1.88
+
+# Per-band overrides of the settings above, e.g.
+#     "u": {"ZP_STAR_RANGE": (16.0, 19.5)},
+# None are needed at present: the u failures were caused by a wrong SATURATE
+# in mosaic_u.fits (57 instead of ~10,000; fixed by debug/fix_saturate.py).
+BAND_OVERRIDES: dict[str, dict] = {}
+
+
+def for_band(name: str, band: str):
+    """Setting `name` for this band: the override if there is one, else the default."""
+    return BAND_OVERRIDES.get(band.lower(), {}).get(name, globals()[name])

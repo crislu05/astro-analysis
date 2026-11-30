@@ -8,7 +8,9 @@ import numpy as np
 
 from metcalfe.cosmology.config import UPDATED
 from metcalfe.cosmology.core import Cosmology
+from metcalfe.stella_population.component_c import config as component_config
 from metcalfe.stella_population.component_c.config import (
+    BASE_TYPES,
     GALAXY_TYPES,
     TAU_MAX_GYR,
     TAU_MIN_GYR,
@@ -18,7 +20,8 @@ from metcalfe.stella_population.component_c.ke_grid import k_plus_e_grid
 from metcalfe.stella_population.component_c.mass_light import mass_to_light_b, vega_units_look_physical
 from metcalfe.stella_population.component_c.spectrum import galaxy_spectrum, stellar_mass
 from metcalfe.stella_population.component_c.synthetic import synthetic_bands, synthetic_ssp
-from metcalfe.stella_population.component_c.tau import fit_all_types, fit_tau, model_colour
+from metcalfe.stella_population.component_c.ke_grid import expand_to_all_types
+from metcalfe.stella_population.component_c.tau import build_type_models, fit_all_types, fit_tau, model_colour
 from metcalfe.stella_population.ised import StellarPopulation
 from metcalfe.stella_population.photometry import vega_colour
 from metcalfe.stella_population.report import Report
@@ -113,7 +116,8 @@ def run_selftests() -> bool:
     power_law = 1.0 / ssp.wavelengths_aa
     shape_fixed = replace(ssp, spectra=np.outer(np.ones_like(ssp.ages_yr), power_law))
     grid = k_plus_e_grid(
-        shape_fixed, cosmology, 13.0, {t.name: 2.5 for t in GALAXY_TYPES}, band_list, (early,), dz=0.25
+        shape_fixed, cosmology, 13.0, {t.name: 2.5 for t in GALAXY_TYPES}, band_list, (early,), dz=0.25,
+        igm=False,  # analytic K = 0 needs no intergalactic absorption
     )
     finite = np.isfinite(grid.k_plus_e)
     report.check(
@@ -168,4 +172,80 @@ def run_selftests() -> bool:
         np.isfinite(mass_to_light_b(ssp, 2.5, 16.0, band_b, bands.vega)),
     )
     report.check_true("synthetic Vega passes the units check", vega_units_look_physical(bands.vega))
+
+    print("\nS9. Paper's construction: two base models, three colour-shifted types")
+    models, base_fits = build_type_models(ssp, bands, 16.0, synthetic_types)
+    report.check_true(
+        "tau is fitted only for the base models E/S0 and Sbc",
+        sorted(base_fits) == sorted(t.name for t in BASE_TYPES) == ["E/S0", "Sbc"],
+    )
+    for name, base in (("Sab", "E/S0"), ("Scd", "Sbc"), ("Sdm", "Sbc")):
+        report.check(f"{name} uses the tau of {base}", models[name].tau_gyr, models[base].tau_gyr, 0.0, " Gyr")
+    report.check_true(
+        "base colour + shift = the type's target colour, every type",
+        all(abs(m.base_colour + m.colour_offset - m.target) < 1e-12 for m in models.values()),
+    )
+    for name in ("E/S0", "Sbc"):
+        report.check(f"{name}: base model needs no shift", models[name].colour_offset, 0.0, 1e-6, " mag")
+    scaled = replace(ssp, spectra=ssp.spectra * 3.7)
+    taus = {t.name: t.legacy_tau_gyr for t in BASE_TYPES}
+    grid_one = k_plus_e_grid(ssp, cosmology, 13.0, taus, band_list, BASE_TYPES, dz=0.25)
+    grid_two = k_plus_e_grid(scaled, cosmology, 13.0, taus, band_list, BASE_TYPES, dz=0.25)
+    report.check_true(
+        "a spectrum scaled by a constant has the same [K+E] (why a colour shift leaves it unchanged)",
+        np.allclose(grid_one.k_plus_e, grid_two.k_plus_e, equal_nan=True),
+    )
+    expanded = expand_to_all_types(grid_one)
+    report.check_true(
+        "full grid: Sab row = E/S0 row, Scd and Sdm rows = Sbc row",
+        expanded.type_names == [t.name for t in GALAXY_TYPES]
+        and np.array_equal(expanded.k_plus_e[1], grid_one.k_plus_e[0])
+        and np.array_equal(expanded.k_plus_e[3], grid_one.k_plus_e[1])
+        and np.array_equal(expanded.k_plus_e[4], grid_one.k_plus_e[1]),
+    )
+    report.check_true(
+        "each shifted type has the same dust setting as its base model",
+        all(t.has_dust == component_config.base_of(t).has_dust for t in GALAXY_TYPES),
+    )
+
+    print("\nS10. The two dust switches act independently")
+    dusty_base = BASE_TYPES[1]
+    report.check_true(
+        "colour fit: with_dust=False changes the Sbc colour (switch acts on the fit)",
+        model_colour(ssp, bands, dusty_base, 9.0, 13.0, with_dust=False)
+        < model_colour(ssp, bands, dusty_base, 9.0, 13.0, with_dust=True),
+    )
+    no_dust_grid = k_plus_e_grid(ssp, cosmology, 13.0, taus, band_list, BASE_TYPES, dz=0.25, with_dust=False)
+    report.check_true(
+        "[K+E] grid: with_dust=False changes the Sbc grid (switch acts on the grid)",
+        not np.allclose(no_dust_grid.k_plus_e[1], grid_one.k_plus_e[1], equal_nan=True),
+    )
+    report.check_true(
+        "no-evolution K is dust-free (Sbc differs from the dusty K, E/S0 identical)",
+        not np.allclose(grid_one.k_no_evolution[1], grid_one.k_only[1], equal_nan=True)
+        and np.allclose(grid_one.k_no_evolution[0], grid_one.k_only[0], equal_nan=True),
+    )
+    report.check_true(
+        "the defaults come from two separate settings in config",
+        hasattr(component_config, "DUST_IN_COLOUR_FIT")
+        and hasattr(component_config, "DUST_IN_KE_GRID")
+        and not hasattr(component_config, "APPLY_DUST_TO_TARGET_COLOUR"),
+    )
+
+    print("\nS11. One photon-counting setting for all photometry")
+    import inspect
+
+    from metcalfe.stella_population import photometry
+
+    defaults = {
+        name: inspect.signature(getattr(photometry, name)).parameters["photon_counting"].default
+        for name in ("band_flux", "vega_magnitude", "vega_colour", "ab_colour", "k_correction")
+    }
+    report.check_true(
+        f"every photometry function defaults to PHOTON_COUNTING = {photometry.PHOTON_COUNTING}",
+        all(value is photometry.PHOTON_COUNTING for value in defaults.values()),
+    )
+    report.check_true(
+        "Component C uses the same definition", component_config.PHOTON_COUNTING is photometry.PHOTON_COUNTING
+    )
     return report.summary()
